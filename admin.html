@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>관리자 - 오늘한끼냉동 B2B 발주 및 주문 관리</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased pb-16">
+
+    <!-- 상단 헤더 -->
+    <header class="bg-slate-900 text-white py-4 px-4 shadow-md sticky top-0 z-50">
+        <div class="max-w-3xl mx-auto flex flex-wrap justify-between items-center gap-2">
+            <div class="flex items-center space-x-2">
+                <span class="text-lg">📊</span>
+                <h1 class="text-base font-bold">오늘한끼냉동 B2B 관리자</h1>
+            </div>
+            <div class="flex items-center space-x-2">
+                <button onclick="toggleTTS()" id="tts_btn" class="hidden text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-2.5 py-1.5 rounded-lg font-semibold transition">🔊 음성알림 켜기</button>
+                <button onclick="handleAdminLogout()" id="logout_btn" class="hidden text-xs bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1.5 rounded-lg font-semibold transition">로그아웃</button>
+                <a href="index.html" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg border border-slate-700">스토어로 가기</a>
+            </div>
+        </div>
+    </header>
+
+    <!-- 1. 관리자 이메일 + 비밀번호 로그인 영역 -->
+    <section id="admin_login_section" class="max-w-sm mx-auto mt-14 px-4">
+        <div class="bg-white rounded-2xl p-6 shadow-md border border-slate-200 space-y-5">
+            <div class="text-center space-y-1">
+                <div class="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center text-2xl mx-auto mb-2">🔐</div>
+                <h2 class="text-lg font-extrabold text-slate-900">관리자 로그인</h2>
+                <p class="text-xs text-slate-500">오늘한끼냉동 스토어 관리자 계정(이메일/비밀번호)으로 로그인하세요.</p>
+            </div>
+
+            <form onsubmit="handleAdminLogin(event)" class="space-y-3 text-xs">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">관리자 이메일</label>
+                    <input type="email" id="admin_email" required placeholder="admin@example.com" autocomplete="username" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">비밀번호</label>
+                    <input type="password" id="admin_password" required placeholder="비밀번호 입력" autocomplete="current-password" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                </div>
+                <p id="login_error_msg" class="text-xs text-rose-600 font-semibold hidden"></p>
+                <button type="submit" id="login_submit_btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl text-sm shadow transition mt-2">
+                    로그인
+                </button>
+            </form>
+        </div>
+    </section>
+
+    <!-- 2. 로그인 성공 후 표시되는 대시보드 영역 -->
+    <main id="admin_dashboard_section" class="hidden max-w-3xl mx-auto p-4 mt-2 space-y-4">
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 flex flex-wrap justify-between items-center gap-2 text-xs">
+            <span class="text-slate-600">접속 계정: <strong id="logged_in_email" class="text-indigo-700"></strong></span>
+            <span class="text-emerald-600 font-bold">● 실시간 DB 연동중</span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                <span class="text-xs text-slate-500 font-medium">총 접수 발주</span>
+                <div id="total_orders_count" class="text-xl md:text-2xl font-extrabold text-slate-900 mt-1">0건</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                <span class="text-xs text-slate-500 font-medium">입금 대기</span>
+                <div id="pending_orders_count" class="text-xl md:text-2xl font-extrabold text-indigo-600 mt-1">0건</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                <span class="text-xs text-slate-500 font-medium">누적 발주액</span>
+                <div id="total_sales_amount" class="text-lg md:text-xl font-extrabold text-emerald-600 mt-1">0원</div>
+            </div>
+        </div>
+
+        <div id="order_list_container" class="space-y-3"></div>
+    </main>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyApTZXjW03-8Z2AMh8uOksT7LzM-hwX39I",
+            authDomain: "oneul-hankki.firebaseapp.com",
+            databaseURL: "https://oneul-hankki-default-rtdb.firebaseio.com",
+            projectId: "oneul-hankki",
+            storageBucket: "oneul-hankki.firebasestorage.app",
+            messagingSenderId: "512249280108",
+            appId: "1:512249280108:web:8ba0d79e819c7ec43c0a49"
+        };
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.database();
+
+        function sanitizeHTML(str) {
+            if (!str) return '';
+            return String(str).replace(/[&<>"']/g, function(m) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+            });
+        }
+
+        // 로그인 상태 감지 (새로고침 시에도 기존 스토어 로그인 세션 자동 유지)
+        auth.onAuthStateChanged((user) => {
+            const loginSec = document.getElementById('admin_login_section');
+            const dashSec = document.getElementById('admin_dashboard_section');
+            const logoutBtn = document.getElementById('logout_btn');
+            const ttsBtn = document.getElementById('tts_btn');
+
+            if (user) {
+                loginSec.classList.add('hidden');
+                dashSec.classList.remove('hidden');
+                logoutBtn.classList.remove('hidden');
+                ttsBtn.classList.remove('hidden');
+                document.getElementById('logged_in_email').innerText = user.email || '관리자';
+                initRealtimeOrders();
+            } else {
+                loginSec.classList.remove('hidden');
+                dashSec.classList.add('hidden');
+                logoutBtn.classList.add('hidden');
+                ttsBtn.classList.add('hidden');
+            }
+        });
+
+        // 이메일 + 비밀번호 로그인 처리
+        function handleAdminLogin(e) {
+            e.preventDefault();
+            const email = document.getElementById('admin_email').value.trim();
+            const password = document.getElementById('admin_password').value;
+            const errEl = document.getElementById('login_error_msg');
+            const submitBtn = document.getElementById('login_submit_btn');
+
+            errEl.classList.add('hidden');
+            submitBtn.disabled = true;
+            submitBtn.innerText = '로그인 확인 중...';
+
+            auth.signInWithEmailAndPassword(email, password)
+                .then(() => {
+                    submitBtn.disabled = false;
+                    submitBtn.innerText = '로그인';
+                })
+                .catch((error) => {
+                    submitBtn.disabled = false;
+                    submitBtn.innerText = '로그인';
+                    let msg = '로그인에 실패했습니다. 이메일과 비밀번호를 확인해 주세요.';
+                    if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-email') {
+                        msg = '등록되지 않은 관리자 이메일입니다.';
+                    } else if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
+                        msg = '비밀번호가 일치하지 않습니다.';
+                    } else if (error.code === 'auth/too-many-requests') {
+                        msg = '로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.';
+                    }
+                    errEl.innerText = msg;
+                    errEl.classList.remove('hidden');
+                });
+        }
+
+        function handleAdminLogout() {
+            if (!confirm('관리자 로그아웃 하시겠습니까?')) return;
+            auth.signOut().then(() => {
+                location.reload();
+            });
+        }
+
+        let isTtsEnabled = false;
+        let knownOrderCount = null;
+
+        function toggleTTS() {
+            isTtsEnabled = !isTtsEnabled;
+            const btn = document.getElementById('tts_btn');
+            if (isTtsEnabled) {
+                btn.innerText = '🔊 음성알림 켜짐';
+                btn.className = 'text-xs bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg font-semibold transition';
+                speakText('음성 알림이 활성화되었습니다.');
+            } else {
+                btn.innerText = '🔇 음성알림 꺼짐';
+                btn.className = 'text-xs bg-slate-700 text-slate-300 px-2.5 py-1.5 rounded-lg font-semibold transition';
+            }
+        }
+
+        function speakText(text) {
+            if (!isTtsEnabled || !('speechSynthesis' in window)) return;
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = 'ko-KR';
+            window.speechSynthesis.speak(utter);
+        }
+
+        let ordersListenerAttached = false;
+        function initRealtimeOrders() {
+            if (ordersListenerAttached) return;
+            ordersListenerAttached = true;
+
+            db.ref('store_orders').on('value', (snapshot) => {
+                const data = snapshot.val();
+                let fetched = data ? (Array.isArray(data) ? data.filter(Boolean) : Object.keys(data).map(k => ({firebaseKey: k, ...data[k]}))) : [];
+                fetched.reverse(); // 최신 주문이 위로 오도록 정렬
+
+                if (knownOrderCount !== null && fetched.length > knownOrderCount) {
+                    const latest = fetched[0];
+                    speakText(`새로운 발주가 접수되었습니다. ${latest.name || ''}님, ${Number(latest.price || 0).toLocaleString()}원입니다.`);
+                }
+                knownOrderCount = fetched.length;
+                renderOrders(fetched);
+            });
+        }
+
+        function updateOrderStatus(firebaseKey, newStatus) {
+            if (!firebaseKey) return;
+            db.ref('store_orders/' + firebaseKey).update({ status: newStatus });
+        }
+
+        function deleteOrder(firebaseKey) {
+            if (!firebaseKey || !confirm('이 발주 내역을 삭제하시겠습니까?')) return;
+            db.ref('store_orders/' + firebaseKey).remove();
+        }
+
+        function renderOrders(orders) {
+            document.getElementById('total_orders_count').innerText = orders.length + '건';
+            document.getElementById('pending_orders_count').innerText = orders.filter(o => o.status === '입금대기').length + '건';
+            const totalSales = orders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+            document.getElementById('total_sales_amount').innerText = totalSales.toLocaleString() + '원';
+
+            const container = document.getElementById('order_list_container');
+            if(!orders.length) {
+                container.innerHTML = `<div class="bg-white p-8 text-center text-xs text-slate-400 rounded-xl border border-slate-200">접수된 발주 내역이 없습니다.</div>`;
+                return;
+            }
+            container.innerHTML = orders.map(o => {
+                const statusColor = o.status === '입금대기' ? 'bg-amber-100 text-amber-800' : (o.status === '출고완료' ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800');
+                return `
+                    <div class="bg-white rounded-xl p-4 border border-slate-200 space-y-2.5 shadow-sm">
+                        <div class="flex flex-wrap justify-between items-center border-b border-slate-100 pb-2 gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="font-extrabold text-indigo-600 text-sm">${sanitizeHTML(o.orderId || 'ORD-UNKNOWN')}</span>
+                                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${statusColor}">${sanitizeHTML(o.status || '입금대기')}</span>
+                            </div>
+                            <span class="text-xs text-slate-400">${sanitizeHTML(o.date || '')}</span>
+                        </div>
+                        <div class="text-xs text-slate-700 space-y-1">
+                            <div><strong>주문자(매장):</strong> ${sanitizeHTML(o.name || '')} (${sanitizeHTML(o.phone || '')})</div>
+                            <div><strong>배송지:</strong> ${sanitizeHTML(o.address || '')}</div>
+                            <div><strong>배송메모:</strong> <span class="text-indigo-700">${sanitizeHTML(o.memo || '없음')}</span></div>
+                            <div><strong>품목내역:</strong><pre class="whitespace-pre-wrap font-sans text-slate-700 mt-1 bg-slate-50 p-2.5 rounded-lg border border-slate-100">${sanitizeHTML(o.product || '')}</pre></div>
+                            <div class="pt-2 flex flex-wrap justify-between items-center gap-2 border-t border-slate-100 mt-2">
+                                <div>
+                                    <strong>결제금액:</strong> <span class="font-extrabold text-emerald-600 text-sm">${Number(o.price || 0).toLocaleString()}원</span>
+                                </div>
+                                ${o.firebaseKey ? `
+                                <div class="flex items-center gap-1.5">
+                                    <button onclick="updateOrderStatus('${sanitizeHTML(o.firebaseKey)}', '입금확인')" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold">입금확인</button>
+                                    <button onclick="updateOrderStatus('${sanitizeHTML(o.firebaseKey)}', '출고완료')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold">출고완료</button>
+                                    <button onclick="deleteOrder('${sanitizeHTML(o.firebaseKey)}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold">삭제</button>
+                                </div>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+    </script>
+</body>
+</html>
